@@ -504,32 +504,15 @@ async function newStoryView(circleId) {
       <div class="picks">
         <div class="field"><label for="md">How it’s played</label><select class="pick" id="md"><option value="collective">Collective</option><option value="corpse">Surprise reveal</option></select><small id="mdh">${HELP.collective}</small></div>
         <div class="field"><label for="wn">Time for each turn</label><select class="pick" id="wn">${WINDOWS.map(([v, l]) => `<option value="${v}"${v === 1440 ? ' selected' : ''}>${l}</option>`).join('')}</select><small>If it runs out, the turn passes to the next person.</small></div>
-        <div class="field"><label for="mt">How many turns</label><div class="count"><input class="pick" id="mt" inputmode="numeric" maxlength="9" autocomplete="off" placeholder="Keep going round"><button type="button" id="mtDn" aria-label="Fewer turns">−</button><button type="button" id="mtUp" aria-label="More turns">+</button></div><small id="mth"></small></div>
+        <div class="field"><label for="mt">Length</label><select class="pick" id="mt"><option value="">Keep going round</option>${[3, 5, 8, 10, 12, 20].map(n => `<option value="${n}">${n} turns</option>`).join('')}</select></div>
       </div>
       <p class="note">Each recording is 30 seconds to a minute and a half. You begin the story.</p>
       <p class="err" id="er"></p><button class="btn me-col">Start the story</button>
     </form>`;
-  // tap − or + (hold to go faster), or tap the number and type it; empty means it keeps going round
-  let turns = 0; const mt = $('mt');
-  const setTurns = (n, typing) => {
-    turns = Math.max(0, Math.min(200, n || 0)); if (!typing) mt.value = turns ? `${turns} ${turns === 1 ? 'turn' : 'turns'}` : '';
-    $('mtDn').disabled = !turns; $('mtUp').disabled = turns >= 200; $('mth').textContent = turns ? 'Then the story ends.' : 'It carries on until you end it.';
-  };
-  mt.onfocus = () => { mt.value = turns || ''; mt.select(); };
-  mt.oninput = () => { mt.value = mt.value.replace(/\D/g, '').slice(0, 3); setTurns(+mt.value, true); };
-  mt.onblur = () => setTurns(turns);
-  mt.onkeydown = e => { if (e.key === 'Enter') { e.preventDefault(); mt.blur(); } };
-  const step = (id, d) => {
-    const b = $(id); let t = null, held = false; const move = () => { setTurns(!turns && d > 0 ? 5 : turns + d); haptic('tick'); }, stop = () => { clearTimeout(t); t = null; };
-    b.onpointerdown = () => { held = false; const rep = () => { held = true; move(); t = setTimeout(rep, 90); }; t = setTimeout(rep, 450); };
-    b.onpointerup = b.onpointerleave = b.onpointercancel = stop; b.oncontextmenu = e => e.preventDefault(); cleanup.push(stop);
-    b.onclick = () => { stop(); if (!held) move(); held = false; };
-  };
-  step('mtDn', -1); step('mtUp', 1); setTurns(0);
   $('md').onchange = () => $('mdh').textContent = HELP[$('md').value];
   $('f').onsubmit = async e => {
     e.preventDefault();
-    try { const st = await api.startStory({circle: circleId, title: $('tt').value.trim(), prompt: '', mode: $('md').value, window: +$('wn').value, maxTurns: turns || null}); go('#/s/' + st.id); }
+    try { const st = await api.startStory({circle: circleId, title: $('tt').value.trim(), prompt: '', mode: $('md').value, window: +$('wn').value, maxTurns: +$('mt').value || null}); go('#/s/' + st.id); }
     catch (er) { $('er').textContent = errText(er); }
   };
 }
