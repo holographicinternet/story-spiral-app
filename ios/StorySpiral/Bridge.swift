@@ -37,6 +37,9 @@ final class Bridge: NSObject, WKScriptMessageHandler, WKNavigationDelegate, WKUI
             return ["b64": take.data.base64EncodedString(), "duration": take.duration]
         case "record.cancel":
             recorder.cancel(); return [:]
+        case "transcribe":
+            guard let b64 = ask["b64"] as? String, let data = Data(base64Encoded: b64) else { throw Trouble("There’s no recording to write out.") }
+            return try await Transcriber.words(in: data, named: ask["name"] as? String ?? "part.m4a")
         case "apple":
             return try await apple.signIn(from: web?.window)
         case "push":

@@ -87,6 +87,7 @@ function supabaseApi() {
     setPassword: async password => ok(await sb.auth.updateUser({password})),
     profile: async () => ok(await sb.from('profiles').select('*').eq('user_id', uid).maybeSingle()),
     saveProfile: async o => ok(await sb.rpc('save_profile', {p_name: o.name ?? null, p_ai_ok: o.ai_ok ?? null, p_email_turns: o.email_turns ?? null})),
+    saveAi: async (voice, words) => ok(await sb.rpc('save_ai', {p_voice: voice ?? null, p_words: words ?? null})),
     saveDevice: async (t, sandbox) => ok(await sb.rpc('save_device', {p_token: t, p_sandbox: !!sandbox})),
     async deleteAccount() { const r = await sb.functions.invoke('account', {body: {action: 'delete'}}); if (r.error || r.data?.error) throw new Error(r.data?.error || 'That didn’t work. Try again in a moment.'); await sb.auth.signOut({scope: 'local'}); uid = null; },
     myBlocks: async () => ok(await sb.rpc('my_blocks')), block: async (u, on) => ok(await sb.rpc('block_person', {p_user: u, p_on: on})),
@@ -255,7 +256,8 @@ async function youView() {
   view.innerHTML = `<h2>You</h2>
     <form id="f"><div class="field"><label for="pn">Your name in the circle</label><input class="in" id="pn" required maxlength="40" value="${esc(ME.name)}"></div><button class="btn">Save</button></form>
     <div class="you"><div class="k">Your voice</div>
-      <label class="tick"><input type="checkbox" id="ai" ${ME.ai_ok ? 'checked' : ''}><span>Write out my recordings for me<small>Sends them to OpenAI to be turned into words, and uses the words for the story’s short notes. When this is off, you type your own words, or pass a part on as voice only.</small></span></label>
+      ${NATIVE ? `<p class="note">Your recordings are turned into words on this phone. They’re never sent to OpenAI.</p><label class="tick"><input type="checkbox" id="ai" ${ME.ai_ok ? 'checked' : ''}><span>Use my words for the story’s notes<small>Sends the words, not your voice, to OpenAI for the “So far” notes and highlights.</small></span></label>`
+        : `<label class="tick"><input type="checkbox" id="ai" ${ME.voice_ok && ME.ai_ok ? 'checked' : ''}><span>Write out my recordings for me<small>Sends them to OpenAI to be turned into words, and uses the words for the story’s short notes. When this is off, you type out what you said before you pass a part on.</small></span></label>`}
       <label class="tick"><input type="checkbox" id="mail" ${ME.email_turns ? 'checked' : ''}><span>Email me when a story comes round to me</span></label>
       ${NATIVE ? '<div class="row"><button class="link" id="push">Turn on alerts on this phone</button></div>' : ''}</div>
     ${blocks.length ? `<div class="you"><div class="k">People you’ve blocked</div>${blocks.map(b => `<div class="prow"><span>${esc(b.name)}</span><button class="link small" data-unblock="${b.user_id}">Unblock</button></div>`).join('')}</div>` : ''}
@@ -264,7 +266,8 @@ async function youView() {
       <button class="link" id="out">Sign out</button><button class="link danger" id="del">Delete my account</button></div></div>`;
   $('f').onsubmit = async e => { e.preventDefault(); try { ME = await api.saveProfile({name: $('pn').value.trim()}); setName(ME.name); paintMe(); toast('Saved.'); } catch (er) { toast(errText(er)); } };
   const flip = (id, key) => $(id).onchange = async () => { try { ME = await api.saveProfile({[key]: $(id).checked}); toast('Saved.'); } catch (er) { $(id).checked = !$(id).checked; toast(errText(er)); } };
-  flip('ai', 'ai_ok'); flip('mail', 'email_turns');
+  flip('mail', 'email_turns');
+  $('ai').onchange = async () => { const v = $('ai').checked; try { ME = await api.saveAi(NATIVE ? null : v, v); toast('Saved.'); } catch (er) { $('ai').checked = !v; toast(errText(er)); } };
   if ($('push')) $('push').onclick = () => askPush(true);
   view.querySelectorAll('[data-unblock]').forEach(b => b.onclick = async () => { try { await api.block(b.dataset.unblock, false); youView(); } catch (e) { toast(errText(e)); } });
   $('out').onclick = async () => { try { await api.signOut(); } catch (e) {} ME = null; paintMe(); go('#/'); };
@@ -274,13 +277,21 @@ async function youView() {
     $('del').textContent = 'Deleting…'; try { await api.deleteAccount(); ME = null; setName(''); paintMe(); toast('Your account is deleted.'); go('#/'); } catch (e) { $('del').textContent = 'Delete my account'; toast(errText(e)); }
   };
 }
-// asked once, before a first recording: may OpenAI write it out?
+// Who writes out a recording: the iPhone does it by itself; on the web it's OpenAI, if this person has said yes.
+const canWriteOut = () => !!NATIVE || !!ME.voice_ok;
+const mustAskAi = () => NATIVE ? ME.ai_ok == null : ME.voice_ok == null;
+// asked once, before a first recording
 function askAi(el, then) {
-  el.innerHTML = `<div class="ask"><h3>Shall we write out your voice?</h3>
-    <p>Your recording can be turned into words, so it joins the spiral. To do that it’s sent to <b>OpenAI</b>, another company. The words are also used to keep the story’s short “So far” notes.</p>
-    <p class="note">If you’d rather not, nothing you record is sent to them. You can type your words yourself. You can change this any time under your name.</p>
+  el.innerHTML = NATIVE ? `<div class="ask"><h3>May your words help keep the story’s notes?</h3>
+    <p>Your recording is turned into words here on your phone, and your voice is never sent to another company to do it.</p>
+    <p>The story also keeps short “So far” notes and highlights. To write those, the <b>words</b> are sent to <b>OpenAI</b>, another company.</p>
+    <p class="note">If you say no, your part is still in the story, just not in its notes. You can change this any time under your name.</p>
+    <div class="row"><button class="btn me-col" id="aiY">Yes, use my words</button><button class="link" id="aiN">No, leave mine out</button></div></div>`
+  : `<div class="ask"><h3>Shall we write out your voice?</h3>
+    <p>Every part joins the spiral as words. To turn your recording into words, it’s sent to <b>OpenAI</b>, another company. The words are also used to keep the story’s short “So far” notes.</p>
+    <p class="note">If you’d rather not, nothing you record is sent to them, and you type out what you said before you pass it on. You can change this any time under your name.</p>
     <div class="row"><button class="btn me-col" id="aiY">Yes, write it out</button><button class="link" id="aiN">No, I’ll type my words</button></div></div>`;
-  const pick = v => async () => { try { ME = await api.saveProfile({ai_ok: v}); then(); } catch (e) { toast(errText(e)); } };
+  const pick = v => async () => { try { ME = await api.saveAi(NATIVE ? null : v, v); then(); } catch (e) { toast(errText(e)); } };
   $('aiY').onclick = pick(true); $('aiN').onclick = pick(false);
 }
 /* ---------------- report and block ---------------- */
@@ -745,8 +756,9 @@ async function downloadAudio(st, secs, btn) {
   } catch (e) { say(label); toast(errText(e)); }
   finally { btn._busy = false; }
 }
+const b64Of = b => new Promise((res, rej) => { const f = new FileReader(); f.onload = () => res(f.result.split(',')[1]); f.onerror = () => rej(f.error); f.readAsDataURL(b); });
 async function saveFile(file, btn) {
-  if (NATIVE) { const b64 = await new Promise(r => { const f = new FileReader(); f.onload = () => r(f.result.split(',')[1]); f.readAsDataURL(file); }); try { await native('file', {name: file.name, b64}); } catch (e) { toast(errText(e)); } return; }
+  if (NATIVE) { try { await native('file', {name: file.name, b64: await b64Of(file)}); } catch (e) { toast(errText(e)); } return; }
   try { if (navigator.canShare?.({files: [file]})) { await navigator.share({files: [file], title: file.name}); return; } } catch (e) { if (e.name === 'AbortError') return; }
   const u = URL.createObjectURL(file), a = document.createElement('a'); a.href = u; a.download = file.name; document.body.appendChild(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(u), 60000);
 }
@@ -843,7 +855,7 @@ function editWords(s) {
   const el = view.querySelector(`[data-edit="${s.id}"]`).closest('.sec');
   el.innerHTML = `<div class="field"><label for="ew">Your words</label><textarea class="words" id="ew">${esc(s.transcript || '')}</textarea></div><div class="row"><button class="btn me-col" id="ewSave">Save</button><button class="link" id="ewX">Cancel</button></div>`;
   $('ewX').onclick = route;
-  $('ewSave').onclick = async () => { try { await api.updateTranscript(s.id, $('ew').value); narrate(s.story_id, true); toast('Saved'); route(); } catch (e) { toast(errText(e)); } };
+  $('ewSave').onclick = async () => { if (!$('ew').value.trim()) return toast('Your part needs its words.'); try { await api.updateTranscript(s.id, $('ew').value); narrate(s.story_id, true); toast('Saved'); route(); } catch (e) { toast(errText(e)); } };
 }
 
 /* ---------------- playback ---------------- */
@@ -989,8 +1001,8 @@ async function turnView(id) {
     if (!stage.isConnected) return;   // they've gone to another screen
     const url = blob && !writing ? URL.createObjectURL(blob) : null;
     stage.innerHTML = `${url ? `<div class="player"><button class="pbtn" id="rvPlay" style="background:${myC};color:${onOf(myC)}" aria-label="Play your recording">${PLAY}</button><input type="range" id="rvSeek" min="0" max="1000" value="0" aria-label="Position in your recording"><span class="tm" id="rvTm">0:00</span><audio id="rvA" src="${url}" preload="metadata"></audio></div>` : ''}
-      <div class="field"><label for="tx">${writing ? 'Your part' : 'Your words'} <small id="txs">${writing ? '' : ME.ai_ok ? '· Transcribing…' : ''}</small></label><textarea class="words" id="tx" placeholder="${writing ? 'Carry the story on…' : ME.ai_ok ? '' : 'Type what you said, or leave it as voice only'}"></textarea></div>
-      ${writing || !ME.ai_ok ? '' : '<p class="note">Your recording is sent to OpenAI to be written out, and the story’s words are used to keep its short “So far” notes. Fix anything before you pass it on.</p>'}
+      <div class="field"><label for="tx">${writing ? 'Your part' : 'Your words'} <small id="txs">${writing ? '' : canWriteOut() ? '· Transcribing…' : ''}</small></label><textarea class="words" id="tx" placeholder="${writing ? 'Carry the story on…' : canWriteOut() ? '' : 'Type out what you said'}"></textarea></div>
+      ${writing || !canWriteOut() ? '' : NATIVE ? '<p class="note">Written out here on your phone. Fix anything before you pass it on.</p>' : '<p class="note">Your recording is sent to OpenAI to be written out, and the story’s words are used to keep its short “So far” notes. Fix anything before you pass it on.</p>'}
       <p class="err" id="er"></p>
       <div class="row"><button class="btn me-col" id="pass">Pass it on</button><button class="link" id="again">Record again</button></div>`;
     if (url) {
@@ -1013,17 +1025,23 @@ async function turnView(id) {
       path = `${id}/${api.uid()}/${(crypto.randomUUID ? crypto.randomUUID() : Date.now().toString(36))}.${ext}`;
       await api.upload(path, blob, type);
       $('pass').disabled = false;
-      if (!ME.ai_ok) return;
-      try {
-        const r = await api.transcribe(path);
-        segments = r.segments || null;
-        if (!$('tx').value.trim()) $('tx').value = r.text || '';
-        $('txs').textContent = '· Fix anything before you pass it on';
-      } catch (e) { $('txs').textContent = '· Couldn’t transcribe: ' + errText(e) + '. Type what you said, or pass it on as voice only.'; }
+      if (canWriteOut()) await writeOut();
     } catch (e) { $('er').textContent = 'The recording didn’t upload: ' + errText(e) + '. Try Record again.'; $('pass').disabled = true; path = null; }
   }
+  // turn the recording into words; every part goes on with its words
+  async function writeOut() {
+    const say = $('txs'); say.textContent = '· Transcribing…';
+    const again = why => { say.innerHTML = `· ${esc(why)} <button class="link small" type="button" id="reTx">Try again</button> or type out what you said.`; $('reTx').onclick = e => { e.preventDefault(); writeOut(); }; };
+    try {
+      const r = NATIVE ? await native('transcribe', {b64: await b64Of(blob), name: path.split('/').pop()}) : await api.transcribe(path); if (!stage.isConnected || !$('tx')) return;
+      if (!(r.text || '').trim()) return again('We couldn’t make out any words.');
+      if (!$('tx').value.trim()) { segments = r.segments || null; $('tx').value = r.text; }
+      say.textContent = '· Fix anything before you pass it on';
+    } catch (e) { if (stage.isConnected && $('tx')) again('It couldn’t be written out just now.'); }
+  }
   async function pass() {
-    $('pass').disabled = true;
+    if (!$('tx').value.trim()) { $('er').textContent = canWriteOut() && /Transcribing/.test($('txs').textContent) ? 'Your words are still being written out. One moment.' : 'Your part needs its words. Type out what you said, then pass it on.'; $('tx').focus(); return; }
+    $('er').textContent = ''; $('pass').disabled = true;
     try {
       await api.submit(id, path, path ? Math.round(dur * 10) / 10 : null, $('tx').value, segments);
       narrate(id, true); haptic('done');
@@ -1037,7 +1055,7 @@ async function turnView(id) {
       if ($('tell')) $('tell').onclick = () => share(st.title, `It’s your turn in “${st.title}”. Listen to where it’s got to, then carry it on:`, linkTo(`#/s/${id}`));
     } catch (e) { $('er').textContent = errText(e); $('pass').disabled = false; }
   }
-  if (ME.ai_ok == null) askAi(stage, idle); else idle();
+  if (mustAskAi()) askAi(stage, idle); else idle();
 }
 
 // The end of a turn: the circle itself, with the story travelling from your seat to the next one.

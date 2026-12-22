@@ -9,7 +9,9 @@ Mark is the owner. He works in plain language and approves before anything goes 
 - Open `ios/StorySpiral.xcodeproj`. SwiftUI + WKWebView. The "Copy the web app" build phase copies the repo root's page into the bundle, so edit the page once, at the root.
 - Written without Xcode at hand: **it has never been compiled**. Expect small fixes on the first build.
 - Team: set DEVELOPMENT_TEAM to **Infinite Games Inc** (the paid organisation team, not the Personal Team). Bundle id `games.infinite.storyspiral`. Capabilities: Push Notifications, Sign in with Apple.
-- Page → app: `webkit.messageHandlers.spiral.postMessage({type, id, ...})`: haptic, share, file, print, apple, push, record.ready/start/stop/cancel. App → page: `SpiralNative.reply/open/resumed`.
+- Page → app: `webkit.messageHandlers.spiral.postMessage({type, id, ...})`: haptic, share, file, print, apple, push, record.ready/start/stop/cancel, transcribe. App → page: `SpiralNative.reply/open/resumed`.
+- **Recordings are written out on the phone** (`Transcriber.swift`, Apple's SpeechAnalyzer/SpeechTranscriber, hence iOS 26+). The iPhone app must never send a recording to OpenAI. Only the words go to the server's narrator, and only if the person said yes. An earlier working draft may be in `~/Documents/Medicine Theater iOS/MedicineTheater/Transcriber.swift`.
+- Every part needs words: there is no voice-only.
 - `ios/StorySpiral/Assets.xcassets` icon is enlarged from 512 px; use the 1024 px original in `~/Documents/Medicine Theater iOS` if it is there.
 
 ## Check on the phone

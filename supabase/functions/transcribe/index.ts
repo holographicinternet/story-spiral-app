@@ -1,4 +1,5 @@
-// Writes out a person's own recording with OpenAI, only if they have said yes to that.
+// Writes out a recording made on the web with OpenAI, only if that person has said yes to it.
+// (The iPhone app never calls this: it writes recordings out on the phone.)
 // The OpenAI key lives only in this project's secrets (OPENAI_API_KEY).
 import { createClient } from "npm:@supabase/supabase-js@2";
 const cors = { "Access-Control-Allow-Origin": "*", "Access-Control-Allow-Headers": "authorization, x-client-info, apikey, content-type", "Access-Control-Allow-Methods": "POST, OPTIONS" };
@@ -12,9 +13,9 @@ Deno.serve(async (req: Request) => {
     const { path } = await req.json();
     // recordings are stored as <story>/<user>/<file>; only your own can be sent
     if (typeof path !== "string" || path.split("/")[1] !== user.id) return json({ error: "Not your recording" }, 403);
-    const { data: me } = await admin.from("profiles").select("ai_ok,banned_at").eq("user_id", user.id).maybeSingle();
+    const { data: me } = await admin.from("profiles").select("voice_ok,banned_at").eq("user_id", user.id).maybeSingle();
     if (!me || me.banned_at) return json({ error: "This account can't be used" }, 403);
-    if (!me.ai_ok) return json({ error: "You've chosen to type your own words" }, 403);
+    if (!me.voice_ok) return json({ error: "You've chosen to type your own words" }, 403);
     const key = Deno.env.get("OPENAI_API_KEY");
     if (!key) return json({ error: "Transcription isn't set up yet" }, 503);
     const { data: within } = await admin.rpc("bump_usage", { p_user: user.id, p_what: "transcribe", p_cap: 40 });
