@@ -3,6 +3,8 @@
 A story passed around a circle of voices. The same page is the web app (GitHub Pages, from the repo root) and the inside of the iPhone app (`ios/`).
 Mark is the owner. He works in plain language and approves before anything goes live or to Apple.
 
+`preview/` holds the next version of the web app: change it there first, and copy it to the root only once Mark says yes.
+
 ## iPhone app
 - Open `ios/StorySpiral.xcodeproj`. SwiftUI + WKWebView. The "Copy the web app" build phase copies the repo root's page into the bundle, so edit the page once, at the root.
 - Written without Xcode at hand: **it has never been compiled**. Expect small fixes on the first build.
