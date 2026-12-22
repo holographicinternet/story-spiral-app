@@ -64,7 +64,7 @@ const MODES = {corpse: 'Surprise reveal', collective: 'Collective'};
 const LOOKS = ['swiss', 'type', 'pervette'];
 let LOOK = (() => { const q = new URLSearchParams(location.search).get('look'); let l = q; if (!l) { try { l = localStorage.getItem('ssa-look'); } catch (e) {} } if (!LOOKS.includes(l)) l = 'type'; /* Typewriter is the default look */ if (q) { try { localStorage.setItem('ssa-look', l); } catch (e) {} } return l; })();
 document.documentElement.dataset.look = LOOK;
-const WINDOWS = [[5, '5 min'], [10, '10 min'], [60, '1 hour'], [720, '12 hours'], [1440, '24 hours'], [0, 'No time limit']];
+const WINDOWS = [[5, '5 min'], [10, '10 min'], [60, '1 hour'], [720, '12 hours'], [1440, '1 day'], [2880, '2 days'], [7200, '5 days'], [0, 'No time limit']];
 
 let toastT;
 function toast(msg) { const t = $('toast'); t.textContent = msg; t.style.opacity = 1; clearTimeout(toastT); toastT = setTimeout(() => t.style.opacity = 0, 3200); }
@@ -87,6 +87,7 @@ function supabaseApi() {
     setPassword: async password => ok(await sb.auth.updateUser({password})),
     profile: async () => ok(await sb.from('profiles').select('*').eq('user_id', uid).maybeSingle()),
     saveProfile: async o => ok(await sb.rpc('save_profile', {p_name: o.name ?? null, p_ai_ok: o.ai_ok ?? null, p_email_turns: o.email_turns ?? null})),
+    saveAi: async (voice, words) => ok(await sb.rpc('save_ai', {p_voice: voice ?? null, p_words: words ?? null})),
     saveDevice: async (t, sandbox) => ok(await sb.rpc('save_device', {p_token: t, p_sandbox: !!sandbox})),
     async deleteAccount() { const r = await sb.functions.invoke('account', {body: {action: 'delete'}}); if (r.error || r.data?.error) throw new Error(r.data?.error || 'That didn’t work. Try again in a moment.'); await sb.auth.signOut({scope: 'local'}); uid = null; },
     myBlocks: async () => ok(await sb.rpc('my_blocks')), block: async (u, on) => ok(await sb.rpc('block_person', {p_user: u, p_on: on})),
@@ -96,7 +97,7 @@ function supabaseApi() {
     adminBanish: async (u, on) => ok(await sb.rpc('admin_banish', {p_user: u, p_on: on})), adminStory: async (id, down) => ok(await sb.rpc('admin_story', {p_story: id, p_down: down})),
     adminPart: async id => ok(await sb.rpc('admin_take_down_part', {p_section: id})), adminResolve: async id => ok(await sb.rpc('admin_resolve', {p_report: id})),
     invite: async c => ok(await sb.from('circle_invites').select('code').eq('circle_id', c).maybeSingle())?.code,
-    resetInvite: async c => ok(await sb.rpc('reset_invite', {p_circle: c})), leaveCircle: async c => ok(await sb.rpc('leave_circle', {p_circle: c})),
+    resetInvite: async c => ok(await sb.rpc('reset_invite', {p_circle: c})), deleteCircle: async c => ok(await sb.rpc('delete_circle', {p_circle: c})), leaveCircle: async c => ok(await sb.rpc('leave_circle', {p_circle: c})),
     removePlayer: async (c, u) => ok(await sb.rpc('remove_player', {p_circle: c, p_user: u})), wake: async st => ok(await sb.rpc('wake_story', {p_story: st})),
     shareToken: async st => ok(await sb.from('shares').select('token,shared_by').eq('story_id', st).maybeSingle()),
     shareStory: async st => ok(await sb.rpc('share_story', {p_story: st})), unshareStory: async st => ok(await sb.rpc('unshare_story', {p_story: st})),
@@ -156,7 +157,7 @@ function turnState(st, players) {
   if (now > d) return {kind: 'passing', holder, me};   // time's up: it moves to the next person on the next tick
   return {kind: 'waiting', holder, me, left: d - now};
 }
-const clock = ms => { if (!isFinite(ms)) return ''; ms = Math.max(0, ms); const s = Math.floor(ms / 1000), h = Math.floor(s / 3600), m = Math.floor(s % 3600 / 60); return h ? `${h}h ${String(m).padStart(2, '0')}m` : `${m}:${String(s % 60).padStart(2, '0')}`; };
+const clock = ms => { if (!isFinite(ms)) return ''; ms = Math.max(0, ms); const s = Math.floor(ms / 1000), h = Math.floor(s / 3600), m = Math.floor(s % 3600 / 60); return h >= 24 ? `${Math.floor(h / 24)}d ${h % 24}h` : h ? `${h}h ${String(m).padStart(2, '0')}m` : `${m}:${String(s % 60).padStart(2, '0')}`; };
 function turnLine(ts) {
   if (ts.kind === 'ended') return 'Complete';
   if (ts.kind === 'resting') return 'Resting';
@@ -186,7 +187,7 @@ async function route() {
     if (a === 'admin') return await adminView();
     if (a === 'join' && b) return await joinView(b, c);
     if (a === 'new') return newCircleView();
-    if (a === 'c' && b && c === 'new') return newStoryView(b);
+    if (a === 'c' && b && c === 'new') return await newStoryView(b);
     if (a === 'c' && b) return await circleView(b);
     if (a === 's' && b && c === 'turn') return await turnView(b);
     if (a === 's' && b && c === 'print') return await printView(b);
@@ -255,7 +256,8 @@ async function youView() {
   view.innerHTML = `<h2>You</h2>
     <form id="f"><div class="field"><label for="pn">Your name in the circle</label><input class="in" id="pn" required maxlength="40" value="${esc(ME.name)}"></div><button class="btn">Save</button></form>
     <div class="you"><div class="k">Your voice</div>
-      <label class="tick"><input type="checkbox" id="ai" ${ME.ai_ok ? 'checked' : ''}><span>Write out my recordings for me<small>Sends them to OpenAI to be turned into words, and uses the words for the story’s short notes. When this is off, you type your own words, or pass a part on as voice only.</small></span></label>
+      ${NATIVE ? `<p class="note">Your recordings are turned into words on this phone. They’re never sent to OpenAI.</p><label class="tick"><input type="checkbox" id="ai" ${ME.ai_ok ? 'checked' : ''}><span>Use my words for the story’s notes<small>Sends the words, not your voice, to OpenAI for the “So far” notes and highlights.</small></span></label>`
+        : `<label class="tick"><input type="checkbox" id="ai" ${ME.voice_ok && ME.ai_ok ? 'checked' : ''}><span>Write out my recordings for me<small>Sends them to OpenAI to be turned into words, and uses the words for the story’s short notes. When this is off, you type out what you said before you pass a part on.</small></span></label>`}
       <label class="tick"><input type="checkbox" id="mail" ${ME.email_turns ? 'checked' : ''}><span>Email me when a story comes round to me</span></label>
       ${NATIVE ? '<div class="row"><button class="link" id="push">Turn on alerts on this phone</button></div>' : ''}</div>
     ${blocks.length ? `<div class="you"><div class="k">People you’ve blocked</div>${blocks.map(b => `<div class="prow"><span>${esc(b.name)}</span><button class="link small" data-unblock="${b.user_id}">Unblock</button></div>`).join('')}</div>` : ''}
@@ -264,7 +266,8 @@ async function youView() {
       <button class="link" id="out">Sign out</button><button class="link danger" id="del">Delete my account</button></div></div>`;
   $('f').onsubmit = async e => { e.preventDefault(); try { ME = await api.saveProfile({name: $('pn').value.trim()}); setName(ME.name); paintMe(); toast('Saved.'); } catch (er) { toast(errText(er)); } };
   const flip = (id, key) => $(id).onchange = async () => { try { ME = await api.saveProfile({[key]: $(id).checked}); toast('Saved.'); } catch (er) { $(id).checked = !$(id).checked; toast(errText(er)); } };
-  flip('ai', 'ai_ok'); flip('mail', 'email_turns');
+  flip('mail', 'email_turns');
+  $('ai').onchange = async () => { const v = $('ai').checked; try { ME = await api.saveAi(NATIVE ? null : v, v); toast('Saved.'); } catch (er) { $('ai').checked = !v; toast(errText(er)); } };
   if ($('push')) $('push').onclick = () => askPush(true);
   view.querySelectorAll('[data-unblock]').forEach(b => b.onclick = async () => { try { await api.block(b.dataset.unblock, false); youView(); } catch (e) { toast(errText(e)); } });
   $('out').onclick = async () => { try { await api.signOut(); } catch (e) {} ME = null; paintMe(); go('#/'); };
@@ -274,13 +277,21 @@ async function youView() {
     $('del').textContent = 'Deleting…'; try { await api.deleteAccount(); ME = null; setName(''); paintMe(); toast('Your account is deleted.'); go('#/'); } catch (e) { $('del').textContent = 'Delete my account'; toast(errText(e)); }
   };
 }
-// asked once, before a first recording: may OpenAI write it out?
+// Who writes out a recording: the iPhone does it by itself; on the web it's OpenAI, if this person has said yes.
+const canWriteOut = () => !!NATIVE || !!ME.voice_ok;
+const mustAskAi = () => NATIVE ? ME.ai_ok == null : ME.voice_ok == null;
+// asked once, before a first recording
 function askAi(el, then) {
-  el.innerHTML = `<div class="ask"><h3>Shall we write out your voice?</h3>
-    <p>Your recording can be turned into words, so it joins the spiral. To do that it’s sent to <b>OpenAI</b>, another company. The words are also used to keep the story’s short “So far” notes.</p>
-    <p class="note">If you’d rather not, nothing you record is sent to them. You can type your words yourself. You can change this any time under your name.</p>
+  el.innerHTML = NATIVE ? `<div class="ask"><h3>May your words help keep the story’s notes?</h3>
+    <p>Your recording is turned into words here on your phone, and your voice is never sent to another company to do it.</p>
+    <p>The story also keeps short “So far” notes and highlights. To write those, the <b>words</b> are sent to <b>OpenAI</b>, another company.</p>
+    <p class="note">If you say no, your part is still in the story, just not in its notes. You can change this any time under your name.</p>
+    <div class="row"><button class="btn me-col" id="aiY">Yes, use my words</button><button class="link" id="aiN">No, leave mine out</button></div></div>`
+  : `<div class="ask"><h3>Shall we write out your voice?</h3>
+    <p>Every part joins the spiral as words. To turn your recording into words, it’s sent to <b>OpenAI</b>, another company. The words are also used to keep the story’s short “So far” notes.</p>
+    <p class="note">If you’d rather not, nothing you record is sent to them, and you type out what you said before you pass it on. You can change this any time under your name.</p>
     <div class="row"><button class="btn me-col" id="aiY">Yes, write it out</button><button class="link" id="aiN">No, I’ll type my words</button></div></div>`;
-  const pick = v => async () => { try { ME = await api.saveProfile({ai_ok: v}); then(); } catch (e) { toast(errText(e)); } };
+  const pick = v => async () => { try { ME = await api.saveAi(NATIVE ? null : v, v); then(); } catch (e) { toast(errText(e)); } };
   $('aiY').onclick = pick(true); $('aiN').onclick = pick(false);
 }
 /* ---------------- report and block ---------------- */
@@ -461,14 +472,15 @@ async function circleView(id) {
       <div class="heading"><span>Stories</span></div>
       <div id="stories">${stories.length ? stories.map(s => { const ts = turnState(s, players); return `<a class="item" href="#/s/${s.id}"><span class="t">${esc(s.title)}</span>${stateHtml(ts, s)}<span class="m">${MODES[s.mode]} · ${s.turn_count} ${s.turn_count === 1 ? 'section' : 'sections'}</span></a>`; }).join('') : '<p class="empty">No stories yet. Start one, then pass it on.</p>'}</div>
       <div class="row" style="margin-top:18px"><a class="btn me-col" href="#/c/${id}/new">Start a story</a></div>
-      <details class="care"><summary>The people here</summary>${players.filter(p => p.user_id !== api.uid()).map(p => `<div class="prow"><span><i class="disc" style="background:${p.color}"></i> ${esc(p.name)}</span><span class="row">${c.created_by === api.uid() ? `<button class="link small" data-rm="${p.user_id}">Remove</button>` : ''}<button class="link small" data-bl="${p.user_id}">Block</button><button class="link small" data-rp="${p.user_id}">Report</button></span></div>`).join('')}
-        <div class="row">${c.created_by === api.uid() ? '<button class="link small" id="newInv">Make a new invite link</button>' : ''}<button class="link small danger" id="lv">Leave the circle</button></div></details>`;
+      <details class="care"><summary>Manage this circle</summary>${players.filter(p => p.user_id !== api.uid()).map(p => `<div class="prow"><span><i class="disc" style="background:${p.color}"></i> ${esc(p.name)}</span><span class="row">${c.created_by === api.uid() ? `<button class="link small" data-rm="${p.user_id}">Remove</button>` : ''}<button class="link small" data-bl="${p.user_id}">Block</button><button class="link small" data-rp="${p.user_id}">Report</button></span></div>`).join('')}
+        <div class="row">${c.created_by === api.uid() ? '<button class="link small" id="newInv">Make a new invite link</button>' : ''}${players.length > 1 ? '<button class="link small" id="lv">Leave the circle</button>' : ''}${c.created_by === api.uid() ? '<button class="link small danger" id="delC">Delete this circle</button>' : ''}</div></details>`;
     const nameOf = u => players.find(p => p.user_id === u)?.name || 'them';
     view.querySelectorAll('[data-rm]').forEach(b => b.onclick = async () => { if (!confirm(`Remove ${nameOf(b.dataset.rm)} from the circle? Their parts stay in the stories, and the invite link changes.`)) return; try { await api.removePlayer(id, b.dataset.rm); route(); } catch (e) { toast(errText(e)); } });
     view.querySelectorAll('[data-bl]').forEach(b => b.onclick = () => blockPerson(b.dataset.bl, nameOf(b.dataset.bl)));
     view.querySelectorAll('[data-rp]').forEach(b => b.onclick = () => reportThing(nameOf(b.dataset.rp), why => api.report(why, {user: b.dataset.rp})));
     if ($('newInv')) $('newInv').onclick = async () => { if (!confirm('Make a new invite link? The old one stops working.')) return; try { code = await api.resetInvite(id); paint(); toast('The old link no longer works.'); } catch (e) { toast(errText(e)); } };
-    $('lv').onclick = async () => { if (!confirm(players.length < 2 ? 'Leave? You’re the only one here, so the circle and its stories will be deleted.' : 'Leave this circle? Your parts stay in its stories, but you won’t see them any more.')) return; try { await api.leaveCircle(id); go('#/'); } catch (e) { toast(errText(e)); } };
+    if ($('lv')) $('lv').onclick = async () => { if (!confirm('Leave this circle? Your parts stay in its stories, but you won’t see them any more.')) return; try { await api.leaveCircle(id); go('#/'); } catch (e) { toast(errText(e)); } };
+    if ($('delC')) $('delC').onclick = async () => { const n = stories.length; if (!confirm(`Delete “${c.name}”${n ? ` and its ${n === 1 ? 'story' : n + ' stories'}` : ''}${players.length > 1 ? ' for everyone in it' : ''}? The recordings are deleted too, and this can’t be undone.`)) return; try { await api.deleteCircle(id); toast('The circle is deleted.'); go('#/'); } catch (e) { toast(errText(e)); } };
     $('inv').onclick = () => share(c.name, `Join our circle “${c.name}”`, inviteUrl(code));
 
   };
@@ -481,7 +493,9 @@ async function circleView(id) {
 }
 // small diagrams for the two ways to play: everyone sees every voice, or each sees only the one before
 const modeArt = mode => { const cols = ['#EF3A9D', '#3155A4', '#FF4815', '#009B58', '#F9C900']; return `<svg viewBox="0 0 150 46" aria-hidden="true">${cols.map((c, i) => { const x = 15 + i * 30, last = i === cols.length - 1, prev = i === cols.length - 2; return mode === 'collective' ? `<circle cx="${x}" cy="23" r="10" fill="${c}" stroke="#fff" stroke-width="1.6"/>` : last ? `<circle cx="${x}" cy="23" r="10" fill="#fff"/><text x="${x}" y="28" text-anchor="middle" font-size="13" font-weight="700" fill="#171717" font-family="Inter, sans-serif">?</text>` : prev ? `<circle cx="${x}" cy="23" r="10" fill="${c}" stroke="#fff" stroke-width="1.6"/>` : `<circle cx="${x}" cy="23" r="9.4" fill="none" stroke="currentColor" stroke-width="1.2" opacity=".55"/>`; }).join('')}</svg>`; };
-function newStoryView(circleId) {
+async function newStoryView(circleId) {
+  const players = await api.players(circleId); if (!players.length) return go('#/');
+  setMe(players);
   setCrumb('#/c/' + circleId, '← Circle');
   const HELP = {collective: 'Everyone follows the whole spiral as it grows.', corpse: 'Each voice hears only the part before theirs. All is revealed at the end.'};
   view.innerHTML = `<h2>Start a story</h2>
@@ -489,7 +503,7 @@ function newStoryView(circleId) {
       <div class="field"><label for="tt">Title</label><input class="in" id="tt" required maxlength="120" placeholder="The river that appeared"></div>
       <div class="picks">
         <div class="field"><label for="md">How it’s played</label><select class="pick" id="md"><option value="collective">Collective</option><option value="corpse">Surprise reveal</option></select><small id="mdh">${HELP.collective}</small></div>
-        <div class="field"><label for="wn">Time for each turn</label><select class="pick" id="wn">${WINDOWS.map(([v, l]) => `<option value="${v}"${v === 10 ? ' selected' : ''}>${l}</option>`).join('')}</select><small>If it runs out, the turn passes to the next person.</small></div>
+        <div class="field"><label for="wn">Time for each turn</label><select class="pick" id="wn">${WINDOWS.map(([v, l]) => `<option value="${v}"${v === 1440 ? ' selected' : ''}>${l}</option>`).join('')}</select><small>If it runs out, the turn passes to the next person.</small></div>
         <div class="field"><label for="mt">Length</label><select class="pick" id="mt"><option value="">Keep going round</option>${[3, 5, 8, 10, 12, 20].map(n => `<option value="${n}">${n} turns</option>`).join('')}</select></div>
       </div>
       <p class="note">Each recording is 30 seconds to a minute and a half. You begin the story.</p>
@@ -693,8 +707,9 @@ async function downloadAudio(st, secs, btn) {
   } catch (e) { say(label); toast(errText(e)); }
   finally { btn._busy = false; }
 }
+const b64Of = b => new Promise((res, rej) => { const f = new FileReader(); f.onload = () => res(f.result.split(',')[1]); f.onerror = () => rej(f.error); f.readAsDataURL(b); });
 async function saveFile(file, btn) {
-  if (NATIVE) { const b64 = await new Promise(r => { const f = new FileReader(); f.onload = () => r(f.result.split(',')[1]); f.readAsDataURL(file); }); try { await native('file', {name: file.name, b64}); } catch (e) { toast(errText(e)); } return; }
+  if (NATIVE) { try { await native('file', {name: file.name, b64: await b64Of(file)}); } catch (e) { toast(errText(e)); } return; }
   try { if (navigator.canShare?.({files: [file]})) { await navigator.share({files: [file], title: file.name}); return; } } catch (e) { if (e.name === 'AbortError') return; }
   const u = URL.createObjectURL(file), a = document.createElement('a'); a.href = u; a.download = file.name; document.body.appendChild(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(u), 60000);
 }
@@ -791,7 +806,7 @@ function editWords(s) {
   const el = view.querySelector(`[data-edit="${s.id}"]`).closest('.sec');
   el.innerHTML = `<div class="field"><label for="ew">Your words</label><textarea class="words" id="ew">${esc(s.transcript || '')}</textarea></div><div class="row"><button class="btn me-col" id="ewSave">Save</button><button class="link" id="ewX">Cancel</button></div>`;
   $('ewX').onclick = route;
-  $('ewSave').onclick = async () => { try { await api.updateTranscript(s.id, $('ew').value); narrate(s.story_id, true); toast('Saved'); route(); } catch (e) { toast(errText(e)); } };
+  $('ewSave').onclick = async () => { if (!$('ew').value.trim()) return toast('Your part needs its words.'); try { await api.updateTranscript(s.id, $('ew').value); narrate(s.story_id, true); toast('Saved'); route(); } catch (e) { toast(errText(e)); } };
 }
 
 /* ---------------- playback ---------------- */
@@ -937,8 +952,8 @@ async function turnView(id) {
     if (!stage.isConnected) return;   // they've gone to another screen
     const url = blob && !writing ? URL.createObjectURL(blob) : null;
     stage.innerHTML = `${url ? `<div class="player"><button class="pbtn" id="rvPlay" style="background:${myC};color:${onOf(myC)}" aria-label="Play your recording">${PLAY}</button><input type="range" id="rvSeek" min="0" max="1000" value="0" aria-label="Position in your recording"><span class="tm" id="rvTm">0:00</span><audio id="rvA" src="${url}" preload="metadata"></audio></div>` : ''}
-      <div class="field"><label for="tx">${writing ? 'Your part' : 'Your words'} <small id="txs">${writing ? '' : ME.ai_ok ? '· Transcribing…' : ''}</small></label><textarea class="words" id="tx" placeholder="${writing ? 'Carry the story on…' : ME.ai_ok ? '' : 'Type what you said, or leave it as voice only'}"></textarea></div>
-      ${writing || !ME.ai_ok ? '' : '<p class="note">Your recording is sent to OpenAI to be written out, and the story’s words are used to keep its short “So far” notes. Fix anything before you pass it on.</p>'}
+      <div class="field"><label for="tx">${writing ? 'Your part' : 'Your words'} <small id="txs">${writing ? '' : canWriteOut() ? '· Transcribing…' : ''}</small></label><textarea class="words" id="tx" placeholder="${writing ? 'Carry the story on…' : canWriteOut() ? '' : 'Type out what you said'}"></textarea></div>
+      ${writing || !canWriteOut() ? '' : NATIVE ? '<p class="note">Written out here on your phone. Fix anything before you pass it on.</p>' : '<p class="note">Your recording is sent to OpenAI to be written out, and the story’s words are used to keep its short “So far” notes. Fix anything before you pass it on.</p>'}
       <p class="err" id="er"></p>
       <div class="row"><button class="btn me-col" id="pass">Pass it on</button><button class="link" id="again">Record again</button></div>`;
     if (url) {
@@ -961,31 +976,60 @@ async function turnView(id) {
       path = `${id}/${api.uid()}/${(crypto.randomUUID ? crypto.randomUUID() : Date.now().toString(36))}.${ext}`;
       await api.upload(path, blob, type);
       $('pass').disabled = false;
-      if (!ME.ai_ok) return;
-      try {
-        const r = await api.transcribe(path);
-        segments = r.segments || null;
-        if (!$('tx').value.trim()) $('tx').value = r.text || '';
-        $('txs').textContent = '· Fix anything before you pass it on';
-      } catch (e) { $('txs').textContent = '· Couldn’t transcribe: ' + errText(e) + '. Type what you said, or pass it on as voice only.'; }
+      if (canWriteOut()) await writeOut();
     } catch (e) { $('er').textContent = 'The recording didn’t upload: ' + errText(e) + '. Try Record again.'; $('pass').disabled = true; path = null; }
   }
+  // turn the recording into words; every part goes on with its words
+  async function writeOut() {
+    const say = $('txs'); say.textContent = '· Transcribing…';
+    const again = why => { say.innerHTML = `· ${esc(why)} <button class="link small" type="button" id="reTx">Try again</button> or type out what you said.`; $('reTx').onclick = e => { e.preventDefault(); writeOut(); }; };
+    try {
+      const r = NATIVE ? await native('transcribe', {b64: await b64Of(blob), name: path.split('/').pop()}) : await api.transcribe(path); if (!stage.isConnected || !$('tx')) return;
+      if (!(r.text || '').trim()) return again('We couldn’t make out any words.');
+      if (!$('tx').value.trim()) { segments = r.segments || null; $('tx').value = r.text; }
+      say.textContent = '· Fix anything before you pass it on';
+    } catch (e) { if (stage.isConnected && $('tx')) again('It couldn’t be written out just now.'); }
+  }
   async function pass() {
-    $('pass').disabled = true;
+    if (!$('tx').value.trim()) { $('er').textContent = canWriteOut() && /Transcribing/.test($('txs').textContent) ? 'Your words are still being written out. One moment.' : 'Your part needs its words. Type out what you said, then pass it on.'; $('tx').focus(); return; }
+    $('er').textContent = ''; $('pass').disabled = true;
     try {
       await api.submit(id, path, path ? Math.round(dur * 10) / 10 : null, $('tx').value, segments);
       narrate(id, true); haptic('done');
       const s2 = await api.story(id), nxt = players.find(p => p.seat === s2.turn_seat);
       const nc = nxt?.color || '#171717';
-      stage.innerHTML = `<div class="done"><svg viewBox="0 0 24 24" aria-hidden="true">${(GLYPHS.bird || GLYPHS.spiral).d.replace(/"C"/g, `"${nc}"`)}</svg>
-        <h2 style="margin:0">It’s on its way</h2>
+      stage.innerHTML = `<div class="done">${passArt(s2, players, me, nxt)}
+        <h2 style="margin:0">${s2.status === 'ended' ? 'The story is complete' : players.length < 2 ? 'Your part is in' : 'It’s on its way'}</h2>
         <p class="status">${s2.status === 'ended' ? 'That was the last turn. The whole story is revealed.' : players.length < 2 ? 'There’s no one else in the circle yet. It will pass to whoever joins next.' : `Passed to ${esc(nxt?.name || 'the next voice')}.`}</p>
         <div class="row" style="justify-content:center">${s2.status === 'ended' ? '' : players.length < 2 ? '<button class="btn" id="invite2">Invite someone</button>' : `<button class="btn" id="tell" style="background:${nc};color:${onOf(nc)}">Tell ${esc(nxt?.name || 'them')}</button>`}<a class="link" href="#/s/${id}">Back to the story</a></div></div>`;
       if ($('invite2')) $('invite2').onclick = () => inviteToStory(st, players);
       if ($('tell')) $('tell').onclick = () => share(st.title, `It’s your turn in “${st.title}”. Listen to where it’s got to, then carry it on:`, linkTo(`#/s/${id}`));
     } catch (e) { $('er').textContent = errText(e); $('pass').disabled = false; }
   }
-  if (ME.ai_ok == null) askAi(stage, idle); else idle();
+  if (mustAskAi()) askAi(stage, idle); else idle();
+}
+
+// The end of a turn: the circle itself, with the story travelling from your seat to the next one.
+// A finished story shows every turn it took, wound into a spiral.
+function passArt(st, players, me, nxt) {
+  const S = 220, C = S / 2, at = (a, r) => [C + r * Math.cos(a), C + r * Math.sin(a)];
+  if (st.status === 'ended') {
+    const n = Math.max(1, st.turn_count), gap = Math.min(26, Math.sqrt(26000 / n)), dots = []; let th = 1.6;
+    for (let k = 0; k < n; k++) { const r = gap * th / (2 * Math.PI) + 4, [x, y] = at(th, r); dots.push([x, y, r]); th += gap / Math.max(r, gap * .5); }
+    const k = Math.min(1.6, (C - 12) / (dots[n - 1][2] + gap / 2)), who = i => players[i % players.length];
+    return `<svg class="passart" viewBox="0 0 ${S} ${S}" aria-hidden="true"><g transform="translate(${C} ${C}) scale(${k.toFixed(3)}) translate(${-C} ${-C})">${dots.map(([x, y], i) => `<circle class="pop" style="animation-delay:${Math.min(1.4, i * .07).toFixed(2)}s" cx="${x.toFixed(1)}" cy="${y.toFixed(1)}" r="${(gap * .38).toFixed(1)}" fill="${who(i).color}"/>`).join('')}</g></svg>`;
+  }
+  const alone = players.length < 2, ring = alone ? [me, null] : players, N = ring.length, R = 78, mine = alone ? 0 : ring.findIndex(p => p.user_id === me.user_id), to = alone ? 1 : ring.findIndex(p => p.seat === nxt?.seat);
+  // your seat sits at the left, so the story always travels up and over
+  const a = i => Math.PI + ((i - mine + N) % N) * 2 * Math.PI / N, small = Math.min(15, Math.max(5, 150 / N)), big = Math.max(small, 19);
+  const span = ((to - mine + N) % N || N) * 2 * Math.PI / N, [x0, y0] = at(Math.PI, R), [x1, y1] = at(Math.PI + span, R);
+  const path = `M${x0.toFixed(1)} ${y0.toFixed(1)}A${R} ${R} 0 ${span > Math.PI + .001 ? 1 : 0} 1 ${x1.toFixed(1)} ${y1.toFixed(1)}`, nc = alone ? 'none' : ring[to].color;
+  const calm = matchMedia('(prefers-reduced-motion:reduce)').matches;
+  return `<svg class="passart" viewBox="0 0 ${S} ${S}" aria-hidden="true"><circle cx="${C}" cy="${C}" r="${R}" fill="none" stroke="currentColor" stroke-width="1" opacity=".22"/>
+    <path class="travel" d="${path}" pathLength="1" fill="none" stroke="${me.color}" stroke-width="3" stroke-linecap="round"/>
+    ${ring.map((p, i) => { if (i === to && !alone) return ''; const [x, y] = at(a(i), R); return p ? `<circle cx="${x.toFixed(1)}" cy="${y.toFixed(1)}" r="${small}" fill="${p.color}"/>` : `<circle class="seat" cx="${x.toFixed(1)}" cy="${y.toFixed(1)}" r="${big}" stroke="currentColor" stroke-width="1.4" stroke-dasharray="3 4"/>`; }).join('')}
+    ${calm ? '' : `<circle r="6" fill="${me.color}" opacity="0"><animate attributeName="opacity" values="1;1;0" keyTimes="0;.9;1" begin=".25s" dur="1.1s" fill="freeze"/><animateMotion path="${path}" begin=".25s" dur="1.1s" calcMode="spline" keyTimes="0;1" keySplines=".45 0 .2 1" fill="freeze"/></circle>`}
+    ${alone ? '' : `<g class="arrive" style="transform-origin:${x1.toFixed(1)}px ${y1.toFixed(1)}px"><circle cx="${x1.toFixed(1)}" cy="${y1.toFixed(1)}" r="${big + 6}" fill="none" stroke="${nc}" stroke-width="1.6"/><circle cx="${x1.toFixed(1)}" cy="${y1.toFixed(1)}" r="${big}" fill="${nc}"/><text x="${x1.toFixed(1)}" y="${(y1 + 5.5).toFixed(1)}" text-anchor="middle" font-size="16" font-weight="600" fill="${onOf(nc)}">${esc((ring[to].name || '?').trim()[0]?.toUpperCase() || '?')}</text></g>`}</svg>`;
 }
 
 // Seconds into the recording for each word: from the transcript's timed segments when there are some.

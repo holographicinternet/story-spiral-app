@@ -27,12 +27,13 @@ window.mockApi = () => {
   const code16 = () => [0, 0].map(() => Math.random().toString(16).slice(2, 10).padEnd(8, '0')).join('');
   const nowIso = () => new Date().toISOString();
   return {
-    async init() { const db = load(); db.people ||= {}; if (as && uid && !db.people[uid]) { db.people[uid] = {user_id: uid, name: as, ai_ok: true, email_turns: true}; localStorage.setItem(KEY, JSON.stringify(db)); } if (uid && !db.people[uid]) uid = null; return uid; },
+    async init() { const db = load(); db.people ||= {}; if (as && uid && !db.people[uid]) { db.people[uid] = {user_id: uid, name: as, ai_ok: true, voice_ok: true, email_turns: true}; localStorage.setItem(KEY, JSON.stringify(db)); } if (uid && !db.people[uid]) uid = null; return uid; },
     async signUp(email, pw, name) { const db = load(); db.people ||= {}; uid = 'u-' + email.toLowerCase(); if (db.people[uid]) { uid = null; throw new Error('User already registered'); } db.people[uid] = {user_id: uid, name, email, pw: pw.length, ai_ok: null, email_turns: true}; sessionStorage.setItem('ssa-mock-uid', uid); save(db); },
     async signIn(email) { const db = load(); const u = 'u-' + email.toLowerCase(); if (!db.people?.[u]) throw new Error('Invalid login credentials'); uid = u; sessionStorage.setItem('ssa-mock-uid', uid); },
     async signOut() { uid = null; sessionStorage.removeItem('ssa-mock-uid'); }, async forgot() {}, async setPassword() {},
     async profile() { return load().people[uid] || null; },
     async saveProfile(o) { const db = load(); const p = db.people[uid]; if (o.name) { p.name = o.name; db.players.forEach(x => { if (x.user_id === uid) x.name = o.name; }); } if (o.ai_ok != null) p.ai_ok = o.ai_ok; if (o.email_turns != null) p.email_turns = o.email_turns; save(db); return p; },
+    async saveAi(voice, words) { const db = load(); const p = db.people[uid]; if (voice != null) p.voice_ok = voice; if (words != null) p.ai_ok = words; save(db); return p; },
     async saveDevice() {}, async deleteAccount() { const db = load(); db.sections.forEach(x => { if (x.user_id === uid) Object.assign(x, {kind: 'gone', name: null, transcript: null, audio_path: null, user_id: null}); }); db.players = db.players.filter(p => p.user_id !== uid); delete db.people[uid]; uid = null; sessionStorage.removeItem('ssa-mock-uid'); save(db); },
     async myBlocks() { const db = load(); return (db.blocks || []).filter(b => b.by === uid).map(b => ({user_id: b.who, name: db.people[b.who]?.name})); },
     async block(who, on) { const db = load(); db.blocks = (db.blocks || []).filter(b => !(b.by === uid && b.who === who)); if (on) db.blocks.push({by: uid, who}); save(db); },
@@ -46,6 +47,7 @@ window.mockApi = () => {
     async adminResolve(x) { const db = load(); db.reports = db.reports.filter(r => r.id !== x); save(db); },
     async invite(c) { return load().circles.find(x => x.id === c)?.invite_code; },
     async resetInvite(c) { const db = load(); const x = db.circles.find(x => x.id === c); x.invite_code = code16(); save(db); return x.invite_code; },
+    async deleteCircle(c) { const db = load(); db.circles = db.circles.filter(x => x.id !== c); db.players = db.players.filter(p => p.circle_id !== c); db.stories = db.stories.filter(x => x.circle_id !== c); save(db); },
     async leaveCircle(c) { const db = load(); db.players = db.players.filter(p => !(p.circle_id === c && p.user_id === uid)); save(db); },
     async removePlayer(c, u) { const db = load(); db.players = db.players.filter(p => !(p.circle_id === c && p.user_id === u)); save(db); },
     async wake(sid) { const db = load(); const st = db.stories.find(x => x.id === sid); Object.assign(st, {turn_seat: db.players.find(p => p.circle_id === st.circle_id && p.user_id === uid).seat, turn_started_at: nowIso(), idle_passes: 0}); save(db); },
