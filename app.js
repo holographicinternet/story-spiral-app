@@ -89,7 +89,9 @@ function supabaseApi() {
     saveProfile: async o => ok(await sb.rpc('save_profile', {p_name: o.name ?? null, p_ai_ok: o.ai_ok ?? null, p_email_turns: o.email_turns ?? null})),
     saveAi: async (voice, words) => ok(await sb.rpc('save_ai', {p_voice: voice ?? null, p_words: words ?? null})),
     saveDevice: async (t, sandbox) => ok(await sb.rpc('save_device', {p_token: t, p_sandbox: !!sandbox})),
-    async deleteAccount() { const r = await sb.functions.invoke('account', {body: {action: 'delete'}}); if (r.error || r.data?.error) throw new Error(r.data?.error || 'That didn’t work. Try again in a moment.'); await sb.auth.signOut({scope: 'local'}); uid = null; },
+    usesApple: async () => !!(await sb.auth.getUser()).data?.user?.app_metadata?.providers?.includes('apple'),
+    // appleCode: a fresh code from Apple, so the server can also cut the account's tie to Sign in with Apple
+    async deleteAccount(appleCode) { const r = await sb.functions.invoke('account', {body: {action: 'delete', apple_code: appleCode || undefined}}); if (r.error || r.data?.error) throw new Error(r.data?.error || 'That didn’t work. Try again in a moment.'); await sb.auth.signOut({scope: 'local'}); uid = null; },
     myBlocks: async () => ok(await sb.rpc('my_blocks')), block: async (u, on) => ok(await sb.rpc('block_person', {p_user: u, p_on: on})),
     report: async (reason, o) => ok(await sb.rpc('report', {p_reason: reason, p_story: o.story || null, p_section: o.section || null, p_user: o.user || null})),
     reportShared: async (token, reason) => ok(await sb.rpc('report_shared', {p_token: token, p_reason: reason})),
@@ -219,14 +221,14 @@ function signInView(intro = '', mode = 'up') {
   const up = mode === 'up', lost = mode === 'lost';
   view.innerHTML = `${intro || `<div class="hero">${heroSpiral()}<h1>Story Spiral</h1><p>A story passed around a circle of voices. Each one carries it on, and it comes back changed.</p></div>`}
     <form id="f" class="signin"><h3>${up ? 'Make your account' : lost ? 'Forgotten password' : 'Welcome back'}</h3>
-      ${NATIVE && !lost ? '<button class="btn apple" id="apple" type="button">Continue with Apple</button><p class="or">or with email</p>' : ''}
+      ${NATIVE && !lost ? '<button class="btn apple noarrow" id="apple" type="button"><span aria-hidden="true">&#xF8FF;</span>Continue with Apple</button><p class="or">or with email</p>' : ''}
       ${up ? `<div class="field"><label for="pn">Your name in the circle</label><input class="in" id="pn" required maxlength="40" autocomplete="nickname" value="${esc(getName())}"></div>` : ''}
       <div class="field"><label for="em">Email</label><input class="in" id="em" type="email" required autocomplete="email" autocapitalize="off"></div>
       ${lost ? '' : `<div class="field"><label for="pw">Password</label><input class="in" id="pw" type="password" required minlength="8" autocomplete="${up ? 'new-password' : 'current-password'}">${up ? '<small>At least 8 characters.</small>' : ''}</div>`}
       <p class="err" id="er"></p>
       <div class="row"><button class="btn" id="goIn">${up ? 'Make my account' : lost ? 'Send me a link' : 'Sign in'}</button>
         <button class="link" type="button" id="swap">${up ? 'I have an account' : 'Make an account'}</button>${up ? '' : `<button class="link" type="button" id="lost">${lost ? 'Back to sign in' : 'Forgotten password'}</button>`}</div>
-      <p class="note">${up ? RULES : ''}</p></form>`;
+      <p class="note">${up || (NATIVE && !lost) ? RULES : ''}</p></form>`;
   $('swap').onclick = () => signInView(intro, up ? 'in' : 'up');
   if ($('lost')) $('lost').onclick = () => signInView(intro, lost ? 'in' : 'lost');
   const done = async () => { await loadMe(); route(); };
@@ -262,7 +264,7 @@ async function youView() {
       ${NATIVE ? '<div class="row"><button class="link" id="push">Turn on alerts on this phone</button></div>' : ''}</div>
     ${blocks.length ? `<div class="you"><div class="k">People you’ve blocked</div>${blocks.map(b => `<div class="prow"><span>${esc(b.name)}</span><button class="link small" data-unblock="${b.user_id}">Unblock</button></div>`).join('')}</div>` : ''}
     <div class="you"><div class="k">Everything else</div><div class="links">
-      ${admin ? '<a class="link" href="#/admin">Admin</a>' : ''}<a class="link" href="rules.html">Circle rules</a><a class="link" href="privacy.html">Privacy</a><a class="link" href="mailto:${CONTACT}">Write to us</a>
+      ${admin ? '<a class="link" href="#/admin">Admin</a>' : ''}<a class="link" href="rules.html">Circle rules</a><a class="link" href="privacy.html">Privacy</a><a class="link" href="support.html">Help</a><a class="link" href="mailto:${CONTACT}">Write to us</a>
       <button class="link" id="out">Sign out</button><button class="link danger" id="del">Delete my account</button></div></div>`;
   $('f').onsubmit = async e => { e.preventDefault(); try { ME = await api.saveProfile({name: $('pn').value.trim()}); setName(ME.name); paintMe(); toast('Saved.'); } catch (er) { toast(errText(er)); } };
   const flip = (id, key) => $(id).onchange = async () => { try { ME = await api.saveProfile({[key]: $(id).checked}); toast('Saved.'); } catch (er) { $(id).checked = !$(id).checked; toast(errText(er)); } };
@@ -274,7 +276,11 @@ async function youView() {
   $('del').onclick = async () => {
     if (!confirm('Delete your account? Your recordings and your words are removed from every story, and this can’t be undone.')) return;
     if (!confirm('Are you sure? The parts you told will be gone for everyone in your circles.')) return;
-    $('del').textContent = 'Deleting…'; try { await api.deleteAccount(); ME = null; setName(''); paintMe(); toast('Your account is deleted.'); go('#/'); } catch (e) { $('del').textContent = 'Delete my account'; toast(errText(e)); }
+    let code = '';
+    if (NATIVE && await api.usesApple?.().catch(() => false)) {   // Apple asks once more who it is; closing its sheet keeps the account
+      try { code = (await native('apple')).code; } catch (e) { if (/cancel/i.test(errText(e))) { toast('Your account is still here.'); return; } }
+    }
+    $('del').textContent = 'Deleting…'; try { await api.deleteAccount(code); ME = null; setName(''); paintMe(); toast('Your account is deleted.'); go('#/'); } catch (e) { $('del').textContent = 'Delete my account'; toast(errText(e)); }
   };
 }
 // Who writes out a recording: the iPhone does it by itself; on the web it's OpenAI, if this person has said yes.

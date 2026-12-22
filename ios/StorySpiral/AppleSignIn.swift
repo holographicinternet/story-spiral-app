@@ -25,7 +25,9 @@ final class AppleSignIn: NSObject, ASAuthorizationControllerDelegate, ASAuthoriz
         guard let id = authorization.credential as? ASAuthorizationAppleIDCredential, let data = id.identityToken, let token = String(data: data, encoding: .utf8) else {
             return finish(.failure(Trouble("Apple didn’t send an answer. Try again.")))
         }
-        finish(.success(["token": token, "nonce": nonce, "name": id.fullName?.givenName ?? ""]))
+        // the code lets the server revoke Sign in with Apple when an account is deleted
+        let code = id.authorizationCode.flatMap { String(data: $0, encoding: .utf8) } ?? ""
+        finish(.success(["token": token, "nonce": nonce, "name": id.fullName?.givenName ?? "", "code": code]))
     }
     func authorizationController(controller: ASAuthorizationController, didCompleteWithError error: Error) {
         finish(.failure((error as? ASAuthorizationError)?.code == .canceled ? Trouble("Cancelled") : error))

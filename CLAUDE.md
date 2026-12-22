@@ -19,7 +19,9 @@ Sign up with email; Sign in with Apple; start a circle; record 30+ s (also with 
 
 ## Before the App Store
 - Supabase (project "Story Spiral App", iukykyccmveuwlnnynqk): turn on the Apple provider with client id `games.infinite.storyspiral`; add secrets APNS_KEY, APNS_KEY_ID, APNS_TEAM_ID.
-- Apple asks apps with Sign in with Apple to revoke the token when an account is deleted: not built yet (`supabase/functions/account`).
+- Apple asks apps with Sign in with Apple to revoke the token when an account is deleted: built 2026-12-22 (`supabase/functions/account`, `app.js`); the server function is not deployed yet. Uses the same key as APNS_KEY.
+- Listing text, screenshots and the remaining steps are in `store/` (start with `store/checklist.md`). That folder stays on Mark's Mac, not on GitHub.
+- To build the app with the preview page instead of the live one: add `WEB_SOURCE=../preview` to xcodebuild.
 - A web address of our own, so invite links open the app directly (universal links).
 - A demo account for App Review, with a circle that has a story in it.
 - The word filter covers people who said yes to OpenAI; typed words from people who said no rely on reports.

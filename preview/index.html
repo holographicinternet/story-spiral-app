@@ -14,7 +14,7 @@
 <link rel="apple-touch-icon" href="apple-touch-icon.png">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-<link href="https://fonts.googleapis.com/css2?family=Courier+Prime:ital,wght@0,400;0,700;1,400&family=Instrument+Serif:ital@0;1&family=Inter:wght@300;400;500;600&family=Newsreader:ital,opsz,wght@0,6..72,400;1,6..72,400&family=Bodoni+Moda:ital,opsz,wght@0,6..96,400;1,6..96,400&display=swap" rel="stylesheet">
+<link href="https://fonts.googleapis.com/css2?family=Courier+Prime:ital,wght@0,400;0,700;1,400&family=Instrument+Serif:ital@0;1&family=Inter:wght@300;400;500;600&family=Newsreader:ital,opsz,wght@0,6..72,400;1,6..72,400&family=Bodoni+Moda:ital,opsz,wght@0,6..96,400;1,6..96,400&display=swap" rel="stylesheet" media="print" onload="this.media='all'"><!-- never holds up the first screen -->
 <style>
 /* Story Spiral — visual system. White field, near-black ink, hairlines; the story brings the colour.
    Type: Instrument Serif (titles, prompts, excerpts) · Newsreader (spoken text) · Inter (interface). */
@@ -606,7 +606,7 @@ html[data-look=pervette] .nc-title{font:italic 400 clamp(36px,10vw,52px)/1.04 va
 h3{font:400 28px/1.1 var(--display);margin:0 0 18px}
 html[data-look=type] h3{font:700 18px/1.3 "Courier Prime",monospace;text-transform:uppercase;letter-spacing:.1em}
 html[data-look=pervette] h3{font-style:italic}
-.btn.apple{width:100%;background:#000;color:#fff}.or{text-align:center;color:var(--mute);font-size:13px;margin:14px 0}
+html[data-look] .btn.apple{width:100%;min-height:50px;background:#000;color:#fff;font:600 19px/1 -apple-system,system-ui,sans-serif;letter-spacing:0;text-transform:none;border-radius:0;gap:7px}.or{text-align:center;color:var(--mute);font-size:13px;margin:14px 0}
 .note a,.sub a{color:inherit}
 .you{margin-top:38px;border-top:1px solid var(--hair);padding-top:16px}.you>.k{font-size:13px;color:var(--mute);margin-bottom:10px}
 .tick{display:flex;gap:12px;align-items:flex-start;padding:10px 0;cursor:pointer}.tick input{width:20px;height:20px;margin:2px 0 0;accent-color:var(--ink);flex:none}
@@ -632,6 +632,6 @@ html[data-look=pervette] h3{font-style:italic}
 <script src="glyphs.js?v=7"></script>
 <script src="mock.js?v=7" onerror="0"></script>
 <script src="ambient.js?v=7"></script>
-<script src="app.js?v=7"></script>
+<script src="app.js?v=8"></script>
 </body>
 </html>

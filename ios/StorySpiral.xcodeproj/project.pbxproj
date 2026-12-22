@@ -124,7 +124,7 @@
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 			shellPath = /bin/sh;
-			shellScript = "set -e\nDEST=\"$TARGET_BUILD_DIR/$UNLOCALIZED_RESOURCES_FOLDER_PATH/web\"\nrm -rf \"$DEST\"\nmkdir -p \"$DEST\"\ncd \"$SRCROOT/..\"\ncp *.html *.js *.png *.webmanifest \"$DEST/\"\ncp -R loops \"$DEST/\"\nrm -f \"$DEST/mock.js\"\n";
+			shellScript = "set -e\nDEST=\"$TARGET_BUILD_DIR/$UNLOCALIZED_RESOURCES_FOLDER_PATH/web\"\nrm -rf \"$DEST\"\nmkdir -p \"$DEST\"\ncd \"$SRCROOT/${WEB_SOURCE:-..}\"\ncp *.html *.js *.png *.webmanifest \"$DEST/\"\ncp -R loops \"$DEST/\"\nrm -f \"$DEST/mock.js\"\n";
 		};
 /* End PBXShellScriptBuildPhase section */
 /* Begin PBXSourcesBuildPhase section */
@@ -177,7 +177,7 @@
 				CODE_SIGN_ENTITLEMENTS = Config/StorySpiral.entitlements;
 				CODE_SIGN_STYLE = Automatic;
 				CURRENT_PROJECT_VERSION = 1;
-				DEVELOPMENT_TEAM = "";
+				DEVELOPMENT_TEAM = 3W97273Y38;
 				GENERATE_INFOPLIST_FILE = YES;
 				INFOPLIST_FILE = Config/Info.plist;
 				INFOPLIST_KEY_CFBundleDisplayName = "Story Spiral";
@@ -205,7 +205,7 @@
 				CODE_SIGN_ENTITLEMENTS = Config/StorySpiral.entitlements;
 				CODE_SIGN_STYLE = Automatic;
 				CURRENT_PROJECT_VERSION = 1;
-				DEVELOPMENT_TEAM = "";
+				DEVELOPMENT_TEAM = 3W97273Y38;
 				GENERATE_INFOPLIST_FILE = YES;
 				INFOPLIST_FILE = Config/Info.plist;
 				INFOPLIST_KEY_CFBundleDisplayName = "Story Spiral";
