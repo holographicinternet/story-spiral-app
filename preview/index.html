@@ -597,15 +597,7 @@ html[data-look=pervette] .nc-title{font:italic 400 clamp(36px,10vw,52px)/1.04 va
 .hidnote{margin-top:14px}
 .tabfoot button.link{background:none;border:0;padding:0;cursor:pointer}
 .strip .act{display:flex;gap:18px;flex-wrap:wrap;align-items:center}
-/* ---------- the dial, and the end of a turn ---------- */
-.dialwrap{display:flex;align-items:center;justify-content:center;gap:10px;margin:8px 0 4px}
-.dial{position:relative;width:min(230px,62vw);aspect-ratio:1;touch-action:none;cursor:grab;border-radius:50%;user-select:none;-webkit-user-select:none}.dial:active{cursor:grabbing}
-.dial svg{width:100%;height:100%;display:block}.dial .rim{fill:none;stroke:var(--ink);stroke-width:1;opacity:.25}
-.dial input{position:absolute;left:50%;top:50%;transform:translate(-50%,-50%);width:78px;height:60px;border:0;background:none;text-align:center;font:400 40px/1 var(--display);color:var(--ink);padding:0;border-radius:0}
-.dial input:focus{outline:0;box-shadow:inset 0 -2px 0 var(--ink)}.dial input::placeholder{color:var(--ink);opacity:1}
-html[data-look=type] .dial input{font:700 34px/1 "Courier Prime",monospace}html[data-look=pervette] .dial input{font-style:italic}
-.step{width:44px;height:44px;border:0;background:none;font-size:26px;line-height:1;color:var(--ink);padding:0;flex:none}.step:disabled{opacity:.25}
-.field .dialsay{text-align:center;color:var(--mute);min-height:20px}#mtInf{justify-self:center}#mtInf[aria-pressed=true]{text-decoration-color:var(--ink);text-decoration-thickness:2px}
+/* ---------- the end of a turn ---------- */
 .travel{stroke-dasharray:1;animation:travel 1.1s .25s cubic-bezier(.45,0,.2,1) backwards}@keyframes travel{from{stroke-dashoffset:1}to{stroke-dashoffset:0}}
 .arrive{animation:arrive .5s 1.15s cubic-bezier(.2,1.6,.4,1) backwards}@keyframes arrive{from{transform:scale(.45)}}
 .pop{animation:pop .3s backwards}@keyframes pop{from{opacity:0}}
@@ -637,9 +629,9 @@ html[data-look=pervette] h3{font-style:italic}
 <div class="toast" id="toast" role="status"></div>
 <audio id="audio" preload="none" playsinline></audio>
 <script src="supabase.js"></script>
-<script src="glyphs.js?v=4"></script>
-<script src="mock.js?v=4" onerror="0"></script>
-<script src="ambient.js?v=4"></script>
-<script src="app.js?v=4"></script>
+<script src="glyphs.js?v=5"></script>
+<script src="mock.js?v=5" onerror="0"></script>
+<script src="ambient.js?v=5"></script>
+<script src="app.js?v=5"></script>
 </body>
 </html>

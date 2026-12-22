@@ -47,6 +47,7 @@ window.mockApi = () => {
     async adminResolve(x) { const db = load(); db.reports = db.reports.filter(r => r.id !== x); save(db); },
     async invite(c) { return load().circles.find(x => x.id === c)?.invite_code; },
     async resetInvite(c) { const db = load(); const x = db.circles.find(x => x.id === c); x.invite_code = code16(); save(db); return x.invite_code; },
+    async deleteCircle(c) { const db = load(); db.circles = db.circles.filter(x => x.id !== c); db.players = db.players.filter(p => p.circle_id !== c); db.stories = db.stories.filter(x => x.circle_id !== c); save(db); },
     async leaveCircle(c) { const db = load(); db.players = db.players.filter(p => !(p.circle_id === c && p.user_id === uid)); save(db); },
     async removePlayer(c, u) { const db = load(); db.players = db.players.filter(p => !(p.circle_id === c && p.user_id === u)); save(db); },
     async wake(sid) { const db = load(); const st = db.stories.find(x => x.id === sid); Object.assign(st, {turn_seat: db.players.find(p => p.circle_id === st.circle_id && p.user_id === uid).seat, turn_started_at: nowIso(), idle_passes: 0}); save(db); },

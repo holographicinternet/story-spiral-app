@@ -97,7 +97,7 @@ function supabaseApi() {
     adminBanish: async (u, on) => ok(await sb.rpc('admin_banish', {p_user: u, p_on: on})), adminStory: async (id, down) => ok(await sb.rpc('admin_story', {p_story: id, p_down: down})),
     adminPart: async id => ok(await sb.rpc('admin_take_down_part', {p_section: id})), adminResolve: async id => ok(await sb.rpc('admin_resolve', {p_report: id})),
     invite: async c => ok(await sb.from('circle_invites').select('code').eq('circle_id', c).maybeSingle())?.code,
-    resetInvite: async c => ok(await sb.rpc('reset_invite', {p_circle: c})), leaveCircle: async c => ok(await sb.rpc('leave_circle', {p_circle: c})),
+    resetInvite: async c => ok(await sb.rpc('reset_invite', {p_circle: c})), deleteCircle: async c => ok(await sb.rpc('delete_circle', {p_circle: c})), leaveCircle: async c => ok(await sb.rpc('leave_circle', {p_circle: c})),
     removePlayer: async (c, u) => ok(await sb.rpc('remove_player', {p_circle: c, p_user: u})), wake: async st => ok(await sb.rpc('wake_story', {p_story: st})),
     shareToken: async st => ok(await sb.from('shares').select('token,shared_by').eq('story_id', st).maybeSingle()),
     shareStory: async st => ok(await sb.rpc('share_story', {p_story: st})), unshareStory: async st => ok(await sb.rpc('unshare_story', {p_story: st})),
@@ -472,14 +472,15 @@ async function circleView(id) {
       <div class="heading"><span>Stories</span></div>
       <div id="stories">${stories.length ? stories.map(s => { const ts = turnState(s, players); return `<a class="item" href="#/s/${s.id}"><span class="t">${esc(s.title)}</span>${stateHtml(ts, s)}<span class="m">${MODES[s.mode]} · ${s.turn_count} ${s.turn_count === 1 ? 'section' : 'sections'}</span></a>`; }).join('') : '<p class="empty">No stories yet. Start one, then pass it on.</p>'}</div>
       <div class="row" style="margin-top:18px"><a class="btn me-col" href="#/c/${id}/new">Start a story</a></div>
-      <details class="care"><summary>The people here</summary>${players.filter(p => p.user_id !== api.uid()).map(p => `<div class="prow"><span><i class="disc" style="background:${p.color}"></i> ${esc(p.name)}</span><span class="row">${c.created_by === api.uid() ? `<button class="link small" data-rm="${p.user_id}">Remove</button>` : ''}<button class="link small" data-bl="${p.user_id}">Block</button><button class="link small" data-rp="${p.user_id}">Report</button></span></div>`).join('')}
-        <div class="row">${c.created_by === api.uid() ? '<button class="link small" id="newInv">Make a new invite link</button>' : ''}<button class="link small danger" id="lv">Leave the circle</button></div></details>`;
+      <details class="care"><summary>Manage this circle</summary>${players.filter(p => p.user_id !== api.uid()).map(p => `<div class="prow"><span><i class="disc" style="background:${p.color}"></i> ${esc(p.name)}</span><span class="row">${c.created_by === api.uid() ? `<button class="link small" data-rm="${p.user_id}">Remove</button>` : ''}<button class="link small" data-bl="${p.user_id}">Block</button><button class="link small" data-rp="${p.user_id}">Report</button></span></div>`).join('')}
+        <div class="row">${c.created_by === api.uid() ? '<button class="link small" id="newInv">Make a new invite link</button>' : ''}${players.length > 1 ? '<button class="link small" id="lv">Leave the circle</button>' : ''}${c.created_by === api.uid() ? '<button class="link small danger" id="delC">Delete this circle</button>' : ''}</div></details>`;
     const nameOf = u => players.find(p => p.user_id === u)?.name || 'them';
     view.querySelectorAll('[data-rm]').forEach(b => b.onclick = async () => { if (!confirm(`Remove ${nameOf(b.dataset.rm)} from the circle? Their parts stay in the stories, and the invite link changes.`)) return; try { await api.removePlayer(id, b.dataset.rm); route(); } catch (e) { toast(errText(e)); } });
     view.querySelectorAll('[data-bl]').forEach(b => b.onclick = () => blockPerson(b.dataset.bl, nameOf(b.dataset.bl)));
     view.querySelectorAll('[data-rp]').forEach(b => b.onclick = () => reportThing(nameOf(b.dataset.rp), why => api.report(why, {user: b.dataset.rp})));
     if ($('newInv')) $('newInv').onclick = async () => { if (!confirm('Make a new invite link? The old one stops working.')) return; try { code = await api.resetInvite(id); paint(); toast('The old link no longer works.'); } catch (e) { toast(errText(e)); } };
-    $('lv').onclick = async () => { if (!confirm(players.length < 2 ? 'Leave? You’re the only one here, so the circle and its stories will be deleted.' : 'Leave this circle? Your parts stay in its stories, but you won’t see them any more.')) return; try { await api.leaveCircle(id); go('#/'); } catch (e) { toast(errText(e)); } };
+    if ($('lv')) $('lv').onclick = async () => { if (!confirm('Leave this circle? Your parts stay in its stories, but you won’t see them any more.')) return; try { await api.leaveCircle(id); go('#/'); } catch (e) { toast(errText(e)); } };
+    if ($('delC')) $('delC').onclick = async () => { const n = stories.length; if (!confirm(`Delete “${c.name}”${n ? ` and its ${n === 1 ? 'story' : n + ' stories'}` : ''}${players.length > 1 ? ' for everyone in it' : ''}? The recordings are deleted too, and this can’t be undone.`)) return; try { await api.deleteCircle(id); toast('The circle is deleted.'); go('#/'); } catch (e) { toast(errText(e)); } };
     $('inv').onclick = () => share(c.name, `Join our circle “${c.name}”`, inviteUrl(code));
 
   };
@@ -492,58 +493,9 @@ async function circleView(id) {
 }
 // small diagrams for the two ways to play: everyone sees every voice, or each sees only the one before
 const modeArt = mode => { const cols = ['#EF3A9D', '#3155A4', '#FF4815', '#009B58', '#F9C900']; return `<svg viewBox="0 0 150 46" aria-hidden="true">${cols.map((c, i) => { const x = 15 + i * 30, last = i === cols.length - 1, prev = i === cols.length - 2; return mode === 'collective' ? `<circle cx="${x}" cy="23" r="10" fill="${c}" stroke="#fff" stroke-width="1.6"/>` : last ? `<circle cx="${x}" cy="23" r="10" fill="#fff"/><text x="${x}" y="28" text-anchor="middle" font-size="13" font-weight="700" fill="#171717" font-family="Inter, sans-serif">?</text>` : prev ? `<circle cx="${x}" cy="23" r="10" fill="${c}" stroke="#fff" stroke-width="1.6"/>` : `<circle cx="${x}" cy="23" r="9.4" fill="none" stroke="currentColor" stroke-width="1.2" opacity=".55"/>`; }).join('')}</svg>`; };
-// How many turns: turn the dial, step it, or type a number. Each turn is a dot on a spiral, in the colour of whoever speaks it.
-// 0 means it keeps going round until someone ends it.
-function turnDial(players, start = 0) {
-  const MAX = 200, S = 260, C = S / 2, me = Math.max(0, players.findIndex(p => p.user_id === api.uid()));
-  let n = start, last = start || 12;
-  const voice = k => players[(me + k) % players.length], fmtTurns = k => `${k} ${k === 1 ? 'turn' : 'turns'}`;
-  const art = () => {
-    const shown = n || 36, pts = []; let gap = 15.5, r0 = 56;
-    // walk outward along the spiral, one dot every step; tighten it until the whole story fits the dial
-    for (let tries = 0; tries < 40; tries++) {
-      pts.length = 0; let th = 0;
-      for (let k = 0; k < shown; k++) { const r = r0 + gap * th / (2 * Math.PI); pts.push([C + r * Math.cos(th - Math.PI / 2), C + r * Math.sin(th - Math.PI / 2), r]); th += gap * 1.02 / r; }
-      if (pts[pts.length - 1][2] + gap / 2 <= C - 3) break; gap *= .94;
-    }
-    return pts.map(([x, y], k) => n ? `<circle cx="${x.toFixed(1)}" cy="${y.toFixed(1)}" r="${(gap * .4).toFixed(1)}" fill="${voice(k).color}"${k === n - 1 ? ' class="lastdot"' : ''}/>` : `<circle cx="${x.toFixed(1)}" cy="${y.toFixed(1)}" r="${(gap * .34).toFixed(1)}" fill="${voice(k).color}" opacity="${(1 - k / shown).toFixed(2)}"/>`).join('');
-  };
-  const say = () => {
-    if (!n) return 'It keeps going round until you end it.';
-    const p = players.length; if (p < 2) return `The story ends after ${fmtTurns(n)}.`;
-    const lo = Math.floor(n / p), hi = Math.ceil(n / p); return lo === hi ? `${lo === 1 ? 'Once' : lo === 2 ? 'Twice' : lo + ' times'} round the circle.` : lo ? `Each voice speaks ${lo} or ${hi} times.` : `Only the first ${n} of you will speak.`;
-  };
-  const paint = typing => {
-    $('dialArt').innerHTML = art(); if (!typing) $('mt').value = n || ''; $('mth').textContent = say();
-    $('dial').setAttribute('aria-valuenow', n); $('dial').setAttribute('aria-valuetext', n ? fmtTurns(n) : 'Keeps going round'); $('mtInf').setAttribute('aria-pressed', !n); $('mtDn').disabled = !n; $('mtUp').disabled = n >= MAX;
-  };
-  const set = (v, typing) => { v = Math.max(0, Math.min(MAX, Math.round(v) || 0)); if (v === n && !typing) return; n = v; if (n) last = n; paint(typing); };
-  const html = `<div class="field"><label for="mt">How many turns</label>
-    <div class="dialwrap"><button type="button" class="step" id="mtDn" aria-label="One turn fewer">−</button>
-      <div class="dial" id="dial" role="slider" tabindex="0" aria-label="How many turns" aria-valuemin="0" aria-valuemax="${MAX}"><svg viewBox="0 0 ${S} ${S}" aria-hidden="true"><circle cx="${C}" cy="${C}" r="${C - 1}" class="rim"/><g id="dialArt"></g></svg>
-        <input id="mt" inputmode="numeric" maxlength="3" placeholder="∞" autocomplete="off" aria-label="Type the number of turns"></div>
-      <button type="button" class="step" id="mtUp" aria-label="One turn more">+</button></div>
-    <small id="mth" class="dialsay"></small><button type="button" class="link small" id="mtInf" aria-pressed="true">Keep going round</button></div>`;
-  const wire = () => {
-    const el = $('dial'); let drag = null;
-    const ang = e => { const b = el.getBoundingClientRect(); return Math.atan2(e.clientY - b.top - b.height / 2, e.clientX - b.left - b.width / 2); };
-    el.addEventListener('pointerdown', e => { if (e.target.id === 'mt' || e.button > 0) return; e.preventDefault(); el.setPointerCapture(e.pointerId); drag = {a: ang(e), at: n}; });
-    // a full turn of the dial is twelve turns of the story
-    el.addEventListener('pointermove', e => { if (!drag) return; const a = ang(e); let d = a - drag.a; if (d > Math.PI) d -= 2 * Math.PI; if (d < -Math.PI) d += 2 * Math.PI; drag.a = a; drag.at = Math.max(0, Math.min(MAX, drag.at + d * 12 / (2 * Math.PI))); if (Math.round(drag.at) !== n) { set(drag.at); haptic('tick'); } });
-    const up = () => { drag = null; }; el.addEventListener('pointerup', up); el.addEventListener('pointercancel', up);
-    el.addEventListener('keydown', e => { if (e.target.id === 'mt') return; const d = {ArrowRight: 1, ArrowUp: 1, ArrowLeft: -1, ArrowDown: -1, PageUp: 10, PageDown: -10}[e.key]; if (d) { e.preventDefault(); set(n + d); } });
-    $('mt').addEventListener('input', () => { const v = $('mt').value.replace(/\D/g, ''); $('mt').value = v; set(+v, true); });
-    $('mt').addEventListener('change', () => paint());
-    $('mt').addEventListener('keydown', e => { if (e.key === 'Enter') { e.preventDefault(); $('mt').blur(); } });
-    $('mtDn').onclick = () => set(n - 1); $('mtUp').onclick = () => set(n + 1);
-    $('mtInf').onclick = () => { set(n ? 0 : last); };
-    paint();
-  };
-  return {html, wire, value: () => n};
-}
 async function newStoryView(circleId) {
   const players = await api.players(circleId); if (!players.length) return go('#/');
-  setMe(players); const dial = turnDial(players);
+  setMe(players);
   setCrumb('#/c/' + circleId, '← Circle');
   const HELP = {collective: 'Everyone follows the whole spiral as it grows.', corpse: 'Each voice hears only the part before theirs. All is revealed at the end.'};
   view.innerHTML = `<h2>Start a story</h2>
@@ -552,16 +504,17 @@ async function newStoryView(circleId) {
       <div class="picks">
         <div class="field"><label for="md">How it’s played</label><select class="pick" id="md"><option value="collective">Collective</option><option value="corpse">Surprise reveal</option></select><small id="mdh">${HELP.collective}</small></div>
         <div class="field"><label for="wn">Time for each turn</label><select class="pick" id="wn">${WINDOWS.map(([v, l]) => `<option value="${v}"${v === 1440 ? ' selected' : ''}>${l}</option>`).join('')}</select><small>If it runs out, the turn passes to the next person.</small></div>
-        ${dial.html}
+        <div class="field"><label for="mt">How many turns</label><select class="pick" id="mt"><option value="">Keep going round</option>${Array.from({length: 100}, (_, i) => `<option value="${i + 1}">${i + 1} ${i ? 'turns' : 'turn'}</option>`).join('')}</select><small id="mth"></small></div>
       </div>
       <p class="note">Each recording is 30 seconds to a minute and a half. You begin the story.</p>
       <p class="err" id="er"></p><button class="btn me-col">Start the story</button>
     </form>`;
-  dial.wire();
+  const sayTurns = () => { const n = +$('mt').value; $('mth').textContent = n ? `The story ends after ${n === 1 ? 'one turn' : n + ' turns'}.` : 'It carries on until you end it.'; };
+  $('mt').onchange = sayTurns; sayTurns();
   $('md').onchange = () => $('mdh').textContent = HELP[$('md').value];
   $('f').onsubmit = async e => {
     e.preventDefault();
-    try { const st = await api.startStory({circle: circleId, title: $('tt').value.trim(), prompt: '', mode: $('md').value, window: +$('wn').value, maxTurns: dial.value() || null}); go('#/s/' + st.id); }
+    try { const st = await api.startStory({circle: circleId, title: $('tt').value.trim(), prompt: '', mode: $('md').value, window: +$('wn').value, maxTurns: +$('mt').value || null}); go('#/s/' + st.id); }
     catch (er) { $('er').textContent = errText(er); }
   };
 }
